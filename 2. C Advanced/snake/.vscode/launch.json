@@ -1,4 +1,4 @@
-{
+﻿{
   "version": "0.2.0",
   "configurations": [
     {
@@ -12,12 +12,12 @@
       "environment": [
         {
           "name": "PATH",
-          "value": "C:\\msys64\\ucrt64\\bin;${env:PATH}"
+          "value": "C:\\Program Files\\msys64\\mingw64\\bin;${env:PATH}"
         }
       ],
-      "externalConsole": false,
+      "externalConsole": true,
       "MIMode": "gdb",
-      "miDebuggerPath": "C:\\msys64\\ucrt64\\bin\\gdb.exe",
+      "miDebuggerPath": "C:\\Program Files\\msys64\\mingw64\\bin\\gdb.exe",
       "preLaunchTask": "BUILD_NCURSES"
     },
     {
@@ -27,10 +27,16 @@
       "args": [],
       "stopAtEntry": false,
       "externalConsole": true,
-      "cwd": "d:/D01-121/2. C Advanced/snake",
-      "program": "d:/D01-121/2. C Advanced/snake/build/Debug/outDebug",
+      "cwd": "${workspaceFolder}",
+      "program": "${workspaceFolder}\\build\\Debug\\outDebug.exe",
+      "environment": [
+        {
+          "name": "PATH",
+          "value": "C:\\Program Files\\msys64\\mingw64\\bin;${env:PATH}"
+        }
+      ],
       "MIMode": "gdb",
-      "miDebuggerPath": "gdb",
+      "miDebuggerPath": "C:\\Program Files\\msys64\\mingw64\\bin\\gdb.exe",
       "setupCommands": [
         {
           "description": "Enable pretty-printing for gdb",

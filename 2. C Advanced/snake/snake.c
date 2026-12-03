@@ -1,29 +1,21 @@
-#include "snake.h"
-#include <ncurses/ncurses.h>
-#include <stddef.h>
-#include <stdint.h>
+﻿#include "snake.h"
 #include <stdlib.h>
-#include <time.h>
 
-#define CONTROLS_ARR_SIZE \
-    (int)(sizeof(default_controls)/ sizeof(default_controls[0]))
+#define CONTROLS_ARR_SIZE (sizeof(default_controls) / sizeof(default_controls[0]))
 
-struct control_buttons default_controls[] =
-    {
-        {KEY_DOWN, KEY_UP, KEY_LEFT, KEY_RIGHT},
-        {'S', 'W', 'A', 'D'},
-        {'s', 'w', 'a', 'd'}};
+struct control_buttons default_controls[] = {
+    {KEY_DOWN, KEY_UP, KEY_LEFT, KEY_RIGHT},
+    {'S', 'W', 'A', 'D'},
+    {'s', 'w', 'a', 'd'}
+};
 
-void initTail(struct tail_t t[], size_t size)
+void initTail(tail_t t[], size_t size)
 {
-    struct tail_t init_t = {0, 0};
-    for (size_t i = 0; i < size; i++)
-    {
-        t[i] = init_t;
-    }
+    for (size_t i = 0; i < size; ++i)
+        t[i] = (tail_t){-1, -1};
 }
 
-void initHead(struct snake_t *head, int x, int y)
+void initHead(snake_t *head, int x, int y)
 {
     head->x = x;
     head->y = y;
@@ -32,115 +24,158 @@ void initHead(struct snake_t *head, int x, int y)
 
 void initSnake(snake_t *head, size_t size, int x, int y)
 {
-    tail_t *tail = (tail_t *)malloc(MAX_TAIL_SIZE * sizeof(tail_t));
-    initTail(tail, MAX_TAIL_SIZE);
+    *head = (snake_t){0};
+    getmaxyx(stdscr, head->height, head->width);
     initHead(head, x, y);
-    head->tail = tail; // прикрепляем к голове хвост
-    head->tsize = size + 1;
-    // head->controls = default_controls[0]; //не использую пока
-}
+    head->controls = default_controls[0];
+    head->tail = malloc(MAX_TAIL_SIZE * sizeof(*head->tail));
+    if (head->tail == NULL)
+        return;
 
-void initFood(food_t *f, size_t size)
-{
-    struct food init = {0, 0, 0, 0, 0};
-    // int max_y = 0, max_x = 0;
-    // getmaxyx(stdscr, max_y, max_x);
-    for(size_t i = 0; i < size; ++i)
+    initTail(head->tail, MAX_TAIL_SIZE);
+    head->tsize = size > MAX_TAIL_SIZE ? MAX_TAIL_SIZE : size;
+    for (size_t i = 0; i < head->tsize; ++i)
     {
-        f[i] = init;
+        int tail_x = (x - (int)i - 1) % head->width;
+        if (tail_x < 0)
+            tail_x += head->width;
+        head->tail[i] = (tail_t){tail_x, y};
     }
 }
 
-void putFoodSeed(food_t *ft)
+void initFood(food_t food[], size_t size)
 {
-    int max_x = 0, max_y = 0;
-    char spoint[2] = {0};
-    getmaxyx(stdscr, max_y, max_x);
-    ft->x = rand() % (max_x-1);
-    ft->y = rand() % (max_y-2) + 1;
-    ft->put_time = time(NULL);
-    ft->point = '$';
-    ft->enable = 1;
-    spoint[0] = ft->point;
-    mvprintw(ft->y, ft->x, "%s", spoint);
+    for (size_t i = 0; i < size; ++i)
+        food[i] = (food_t){0};
 }
 
-void putSeed(food_t *f, size_t number_seeds)
+static bool occupied(int x, int y, const snake_t *snake,
+                     const food_t *food, size_t number_seeds)
 {
-    for(size_t i = 0; i < number_seeds; ++i)
-    {
-        putFoodSeed(&f[i]);
-    }
+    if (snake->x == x && snake->y == y)
+        return true;
+
+    for (size_t i = 0; i < snake->tsize; ++i)
+        if (snake->tail[i].x == x && snake->tail[i].y == y)
+            return true;
+
+    for (size_t i = 0; i < number_seeds; ++i)
+        if (food[i].enable && food[i].x == x && food[i].y == y)
+            return true;
+
+    return false;
 }
 
-void refreshSeed(food_t *f, size_t number_seeds)
+bool putFoodSeed(food_t *seed, const snake_t *snake,
+                 const food_t *food, size_t number_seeds)
 {
-    for(size_t i = 0; i < number_seeds; ++i)
+    seed->enable = 0;
+    size_t free_cells = 0;
+    for (int y = MIN_Y; y < snake->height; ++y)
+        for (int x = 0; x < snake->width; ++x)
+            if (!occupied(x, y, snake, food, number_seeds))
+                ++free_cells;
+
+    if (free_cells == 0)
+        return false;
+
+    size_t target = (size_t)rand() % free_cells;
+    for (int y = MIN_Y; y < snake->height; ++y)
     {
-        if(f[i].put_time)
+        for (int x = 0; x < snake->width; ++x)
         {
-            if(!f[i].enable || (time(NULL)-f[i].put_time)>FOOD_EXPIRE_SECONDS)
+            if (occupied(x, y, snake, food, number_seeds))
+                continue;
+            if (target == 0)
             {
-                putFoodSeed(&f[i]);
+                *seed = (food_t){x, y, time(NULL), '$', 1};
+                return true;
             }
+            --target;
         }
     }
+    return false;
 }
 
-// Движение головы с учетом текущего направления движения
-void go(struct snake_t *head)
+bool putSeed(food_t *food, size_t number_seeds, const snake_t *snake)
 {
-    char ch = '@';
-    int max_x = 0, max_y = 0;
-    getmaxyx(stdscr, max_y, max_x);  // macro - размер терминала
-    mvprintw(head->y, head->x, " "); // очищаем один символ
+    for (size_t i = 0; i < number_seeds; ++i)
+        if (!putFoodSeed(&food[i], snake, food, number_seeds))
+            return false;
+    return true;
+}
+
+bool refreshSeed(food_t *food, size_t number_seeds, const snake_t *snake)
+{
+    time_t now = time(NULL);
+    for (size_t i = 0; i < number_seeds; ++i)
+    {
+        if (!food[i].enable || difftime(now, food[i].put_time) >= FOOD_EXPIRE_SECONDS)
+            if (!putFoodSeed(&food[i], snake, food, number_seeds))
+                return false;
+    }
+    return true;
+}
+
+bool haveEat(snake_t *head, food_t *food)
+{
+    if (!food->enable || head->x != food->x || head->y != food->y)
+        return false;
+
+    food->enable = 0;
+    if (head->tsize < MAX_TAIL_SIZE)
+        ++head->tsize;
+    return true;
+}
+
+void go(snake_t *head)
+{
     switch (head->direction)
     {
     case LEFT:
-        if (head->x <= 0)
-            head->x = max_x; // уход за границы экрана, цикличный переход на противоположную сторону
-        mvprintw(head->y, --(head->x), "%c", ch);
+        --head->x;
         break;
     case RIGHT:
-        if (head->x >= max_x)
-            head->x = 0;
-        mvprintw(head->y, ++(head->x), "%c", ch);
+        ++head->x;
         break;
     case UP:
-        if (head->y >= max_y)
-            head->y = 0;
-        mvprintw(--(head->y), head->x, "%c", ch);
+        --head->y;
         break;
     case DOWN:
-        if (head->y <= 0)
-            head->y = max_y;
-        mvprintw(++(head->y), head->x, "%c", ch);
-        break;
-    default:
+        ++head->y;
         break;
     }
-    refresh();
+
+    if (head->x < 0)
+        head->x = head->width - 1;
+    else if (head->x >= head->width)
+        head->x = 0;
+
+    if (head->y < MIN_Y)
+        head->y = head->height - 1;
+    else if (head->y >= head->height)
+        head->y = MIN_Y;
 }
 
 int checkDirection(snake_t *snake, int32_t key)
 {
-     for (int i = 0; i < CONTROLS_ARR_SIZE; ++i)
+    for (size_t i = 0; i < CONTROLS_ARR_SIZE; ++i)
     {
-        if (key == default_controls[i].down && snake->direction == UP)
-            return 0;
-        else if (key == default_controls[i].up && snake->direction == DOWN)
-            return 0;
-        else if (key == default_controls[i].right && snake->direction == LEFT)
-            return 0;
-        else if (key == default_controls[i].left && snake->direction == RIGHT)
+        if ((key == default_controls[i].down && snake->direction == UP) ||
+            (key == default_controls[i].up && snake->direction == DOWN) ||
+            (key == default_controls[i].right && snake->direction == LEFT) ||
+            (key == default_controls[i].left && snake->direction == RIGHT))
             return 0;
     }
     return 1;
 }
 
-void changeDirection(struct snake_t *snake, const int32_t key)
+void changeDirection(snake_t *snake, int32_t key)
 {
-    for (int i = 0; i < CONTROLS_ARR_SIZE; ++i)
+    if (!checkDirection(snake, key))
+        return;
+
+    for (size_t i = 0; i < CONTROLS_ARR_SIZE; ++i)
     {
         if (key == default_controls[i].down)
             snake->direction = DOWN;
@@ -153,29 +188,19 @@ void changeDirection(struct snake_t *snake, const int32_t key)
     }
 }
 
-// Движение хвоста с учетом движения головы
-void goTail(struct snake_t *head)
+void goTail(snake_t *head)
 {
-    char ch = '*';
-    mvprintw(head->tail[head->tsize - 1].y, head->tail[head->tsize - 1].x, " ");
-    for (size_t i = head->tsize - 1; i > 0; i--)
-    {
+    // Сохраняем освободившийся кончик для роста при поедании еды.
+    size_t last = head->tsize < MAX_TAIL_SIZE ? head->tsize : MAX_TAIL_SIZE - 1;
+    for (size_t i = last; i > 0; --i)
         head->tail[i] = head->tail[i - 1];
-        if (head->tail[i].y || head->tail[i].x)
-            mvprintw(head->tail[i].y, head->tail[i].x, "%c", ch);
-    }
-    head->tail[0].x = head->x;
-    head->tail[0].y = head->y;
+    head->tail[0] = (tail_t){head->x, head->y};
 }
 
 int isCrush(snake_t *snake)
 {
     for (size_t i = 0; i < snake->tsize; ++i)
-    {
         if (snake->x == snake->tail[i].x && snake->y == snake->tail[i].y)
-        {
             return 1;
-        }
-    }
     return 0;
 }
